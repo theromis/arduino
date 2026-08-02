@@ -27,6 +27,11 @@ constexpr uint16_t RI_POWER_ON    = RI_POWER_ON_VIDEO2;
 constexpr uint16_t RI_GENERIC_VOLUME_UP   = 0x002;
 constexpr uint16_t RI_GENERIC_VOLUME_DOWN = 0x003;
 
+// Экспериментальные команды выбора VIDEO для проверки на HT-R340.
+constexpr uint16_t RI_TEST_VIDEO1 = 0xAA2;
+constexpr uint16_t RI_TEST_VIDEO2 = 0xAA0;
+constexpr uint16_t RI_TEST_VIDEO3 = 0xAA1;
+
 uint16_t activeInputGroup = RI_INPUT_VIDEO2;
 
 void writeHeader()
@@ -86,6 +91,7 @@ void printHelp()
     Serial.println("  o      experimental power off for selected input group");
     Serial.println("  c/t/d/i/v  select CD/TAPE/DVD/VIDEO3/VIDEO2");
     Serial.println("  C/T/D/I/V  power on + select corresponding input");
+    Serial.println("  7/8/9  test VIDEO1/VIDEO2/VIDEO3 (0xAA2/0xAA0/0xAA1)");
     Serial.println("  h      show this help");
 }
 
@@ -126,6 +132,21 @@ void loop()
         case '3':
             Serial.println("Generic volume down: 0x003");
             sendRI(RI_GENERIC_VOLUME_DOWN);
+            break;
+
+        case '7':
+            Serial.println("Test input VIDEO1: 0xAA2");
+            sendRI(RI_TEST_VIDEO1);
+            break;
+
+        case '8':
+            Serial.println("Test input VIDEO2: 0xAA0");
+            sendRI(RI_TEST_VIDEO2);
+            break;
+
+        case '9':
+            Serial.println("Test input VIDEO3: 0xAA1");
+            sendRI(RI_TEST_VIDEO3);
             break;
 
         case '>': {
