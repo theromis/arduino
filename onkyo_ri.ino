@@ -83,6 +83,7 @@ void printHelp()
     Serial.println("  > / <  group volume up/down for selected input");
     Serial.println("  m      mute for VIDEO2");
     Serial.println("  1 / 0  power on/off for VIDEO2");
+    Serial.println("  o      experimental power off for selected input group");
     Serial.println("  c/t/d/i/v  select CD/TAPE/DVD/VIDEO3/VIDEO2");
     Serial.println("  C/T/D/I/V  power on + select corresponding input");
     Serial.println("  h      show this help");
@@ -157,6 +158,14 @@ void loop()
             Serial.println("0 Pressed");
             sendRI(RI_POWER_OFF);
             break;
+
+        case 'o': {
+            const uint16_t groupCommand = activeInputGroup + 0x00E;
+            Serial.print("Group power off: 0x");
+            Serial.println(groupCommand, HEX);
+            sendRI(groupCommand);
+            break;
+        }
 
         case 'c':
             Serial.println("Input: CD");
