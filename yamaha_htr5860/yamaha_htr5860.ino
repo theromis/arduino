@@ -26,7 +26,7 @@ constexpr uint32_t YAMAHA_INPUT_MD_CDR   = 0x5EA1936CUL;
 constexpr uint32_t YAMAHA_INPUT_DVR_VCR2 = 0x5EA1C837UL;
 constexpr uint32_t YAMAHA_INPUT_MULTI_CH = 0x5EA1E11EUL;
 
-// Optionally select an input once before the first volume up/down command.
+// Optionally select an input once before the first volume or mute command.
 // Change the frame and name together to choose a different input.
 constexpr bool SELECT_INPUT_BEFORE_FIRST_VOLUME = true;
 constexpr uint32_t FIRST_VOLUME_INPUT_FRAME = YAMAHA_INPUT_DTV_CBL;
@@ -152,7 +152,7 @@ void handleSerialCommand(char command)
             break;
 
         case 'm':
-            sendCommand("Mute", YAMAHA_MUTE);
+            sendVolumeCommand("Mute", YAMAHA_MUTE);
             break;
 
         case 'c':
