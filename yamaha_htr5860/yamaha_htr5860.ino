@@ -26,6 +26,15 @@ constexpr uint32_t YAMAHA_INPUT_MD_CDR   = 0x5EA1936CUL;
 constexpr uint32_t YAMAHA_INPUT_DVR_VCR2 = 0x5EA1C837UL;
 constexpr uint32_t YAMAHA_INPUT_MULTI_CH = 0x5EA1E11EUL;
 
+// Optionally select an input once before the first volume up/down command.
+// Change the frame and name together to choose a different input.
+constexpr bool SELECT_INPUT_BEFORE_FIRST_VOLUME = true;
+constexpr uint32_t FIRST_VOLUME_INPUT_FRAME = YAMAHA_INPUT_DTV_CBL;
+constexpr char FIRST_VOLUME_INPUT_NAME[] = "DTV/CBL";
+constexpr uint16_t INPUT_SETTLE_DELAY_MS = 100;
+
+bool volumeInputPrepared = false;
+
 void writeIrMark(uint16_t durationUs)
 {
     while (durationUs >= IR_PERIOD_US) {
@@ -69,6 +78,39 @@ void sendCommand(const char *name, uint32_t frame)
     }
 }
 
+void sendVolumeCommand(const char *name, uint32_t frame)
+{
+    const bool selectInput =
+        SELECT_INPUT_BEFORE_FIRST_VOLUME && !volumeInputPrepared;
+
+    if (selectInput) {
+        sendNecFrame(FIRST_VOLUME_INPUT_FRAME);
+        delay(INPUT_SETTLE_DELAY_MS);
+        volumeInputPrepared = true;
+    }
+
+    sendNecFrame(frame);
+
+    if (Serial) {
+        if (selectInput) {
+            Serial.print("Input ");
+            Serial.print(FIRST_VOLUME_INPUT_NAME);
+            Serial.print(": 0x");
+            Serial.println(FIRST_VOLUME_INPUT_FRAME, HEX);
+        }
+
+        Serial.print(name);
+        Serial.print(": 0x");
+        Serial.println(frame, HEX);
+    }
+}
+
+void sendInputCommand(const char *name, uint32_t frame)
+{
+    sendCommand(name, frame);
+    volumeInputPrepared = true;
+}
+
 void printHelp()
 {
     if (!Serial) {
@@ -81,25 +123,32 @@ void printHelp()
     Serial.println("  m      mute");
     Serial.println("  c/t/d/a/v/e/r/x  select input");
     Serial.println("  h      show this help");
+
+    if (SELECT_INPUT_BEFORE_FIRST_VOLUME) {
+        Serial.print("First volume command selects input: ");
+        Serial.println(FIRST_VOLUME_INPUT_NAME);
+    }
 }
 
 void handleSerialCommand(char command)
 {
     switch (command) {
         case '1':
+            volumeInputPrepared = false;
             sendCommand("Power ON", YAMAHA_POWER_ON);
             break;
 
         case '0':
+            volumeInputPrepared = false;
             sendCommand("Standby", YAMAHA_STANDBY);
             break;
 
         case '=':
-            sendCommand("Volume up", YAMAHA_VOLUME_UP);
+            sendVolumeCommand("Volume up", YAMAHA_VOLUME_UP);
             break;
 
         case '-':
-            sendCommand("Volume down", YAMAHA_VOLUME_DOWN);
+            sendVolumeCommand("Volume down", YAMAHA_VOLUME_DOWN);
             break;
 
         case 'm':
@@ -107,35 +156,35 @@ void handleSerialCommand(char command)
             break;
 
         case 'c':
-            sendCommand("Input CD", YAMAHA_INPUT_CD);
+            sendInputCommand("Input CD", YAMAHA_INPUT_CD);
             break;
 
         case 't':
-            sendCommand("Input TUNER", YAMAHA_INPUT_TUNER);
+            sendInputCommand("Input TUNER", YAMAHA_INPUT_TUNER);
             break;
 
         case 'd':
-            sendCommand("Input DVD", YAMAHA_INPUT_DVD);
+            sendInputCommand("Input DVD", YAMAHA_INPUT_DVD);
             break;
 
         case 'a':
-            sendCommand("Input DTV/CBL", YAMAHA_INPUT_DTV_CBL);
+            sendInputCommand("Input DTV/CBL", YAMAHA_INPUT_DTV_CBL);
             break;
 
         case 'v':
-            sendCommand("Input V-AUX", YAMAHA_INPUT_V_AUX);
+            sendInputCommand("Input V-AUX", YAMAHA_INPUT_V_AUX);
             break;
 
         case 'e':
-            sendCommand("Input MD/CD-R", YAMAHA_INPUT_MD_CDR);
+            sendInputCommand("Input MD/CD-R", YAMAHA_INPUT_MD_CDR);
             break;
 
         case 'r':
-            sendCommand("Input DVR/VCR2", YAMAHA_INPUT_DVR_VCR2);
+            sendInputCommand("Input DVR/VCR2", YAMAHA_INPUT_DVR_VCR2);
             break;
 
         case 'x':
-            sendCommand("Input MULTI CH", YAMAHA_INPUT_MULTI_CH);
+            sendInputCommand("Input MULTI CH", YAMAHA_INPUT_MULTI_CH);
             break;
 
         case 'h':
