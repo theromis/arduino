@@ -26,6 +26,16 @@ constexpr uint32_t YAMAHA_INPUT_MD_CDR   = 0x5EA1936CUL;
 constexpr uint32_t YAMAHA_INPUT_DVR_VCR2 = 0x5EA1C837UL;
 constexpr uint32_t YAMAHA_INPUT_MULTI_CH = 0x5EA1E11EUL;
 
+// HTR-5890 remote RAV350 menu codes: 7A-9C, 7A-98, 7A-99, 7A-53,
+// 7A-52, 7A-DE and 7A-AA. These provide access to DIMMER in OPTION MENU.
+constexpr uint32_t YAMAHA_SET_MENU    = 0x5EA139C6UL;
+constexpr uint32_t YAMAHA_MENU_UP     = 0x5EA119E6UL;
+constexpr uint32_t YAMAHA_MENU_DOWN   = 0x5EA19966UL;
+constexpr uint32_t YAMAHA_MENU_LEFT   = 0x5EA1CA35UL;
+constexpr uint32_t YAMAHA_MENU_RIGHT  = 0x5EA14AB5UL;
+constexpr uint32_t YAMAHA_MENU_ENTER  = 0x5EA17B84UL;
+constexpr uint32_t YAMAHA_MENU_RETURN = 0x5EA155AAUL;
+
 // Optionally select an input once before the first volume or mute command.
 // Change the frame and name together to choose a different input.
 constexpr bool SELECT_INPUT_BEFORE_FIRST_VOLUME = true;
@@ -122,6 +132,9 @@ void printHelp()
     Serial.println("  = / -  volume up / down");
     Serial.println("  m      mute");
     Serial.println("  c/t/d/a/v/e/r/x  select input");
+    Serial.println("  9      SET MENU");
+    Serial.println("  8/2/4/6  menu up/down/left/right");
+    Serial.println("  5/7    menu enter/return");
     Serial.println("  h      show this help");
 
     if (SELECT_INPUT_BEFORE_FIRST_VOLUME) {
@@ -185,6 +198,34 @@ void handleSerialCommand(char command)
 
         case 'x':
             sendInputCommand("Input MULTI CH", YAMAHA_INPUT_MULTI_CH);
+            break;
+
+        case '9':
+            sendCommand("SET MENU", YAMAHA_SET_MENU);
+            break;
+
+        case '8':
+            sendCommand("Menu up", YAMAHA_MENU_UP);
+            break;
+
+        case '2':
+            sendCommand("Menu down", YAMAHA_MENU_DOWN);
+            break;
+
+        case '4':
+            sendCommand("Menu left", YAMAHA_MENU_LEFT);
+            break;
+
+        case '6':
+            sendCommand("Menu right", YAMAHA_MENU_RIGHT);
+            break;
+
+        case '5':
+            sendCommand("Menu enter", YAMAHA_MENU_ENTER);
+            break;
+
+        case '7':
+            sendCommand("Menu return", YAMAHA_MENU_RETURN);
             break;
 
         case 'h':
