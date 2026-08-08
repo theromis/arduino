@@ -3,6 +3,13 @@
 //constexpr uint8_t RI_PIN = 10;
 constexpr uint8_t RI_PIN = LED_BUILTIN;
 
+// Passive scanner inputs. Use suitable level-shifting/protection interfaces;
+// neither pin may load or drive the receiver bus.
+constexpr uint8_t RI_SCAN_PIN = 8;
+constexpr uint8_t CEC_PIN = 9;
+
+constexpr uint8_t CEC_MAX_FRAME_BYTES = 16;
+
 
 // Команды, известные для Onkyo TX-SR304.
 constexpr uint16_t RI_INPUT_CD     = 0x020;
@@ -33,6 +40,169 @@ constexpr uint16_t RI_TEST_VIDEO2 = 0xAA0;
 constexpr uint16_t RI_TEST_VIDEO3 = 0xAA1;
 
 uint16_t activeInputGroup = RI_INPUT_VIDEO2;
+
+struct CecScannerState {
+    bool previousLevel;
+    bool receiving;
+    uint8_t slot;
+    uint8_t byteValue;
+    bool endOfMessage;
+    uint8_t length;
+    uint8_t bytes[CEC_MAX_FRAME_BYTES];
+    uint32_t edgeAt;
+};
+
+struct RiScannerState {
+    bool previousLevel;
+    bool receiving;
+    bool waitingForFirstBit;
+    uint8_t bitCount;
+    uint16_t command;
+    uint32_t edgeAt;
+};
+
+CecScannerState cecScanner;
+RiScannerState riScanner;
+
+void printHexByte(uint8_t value)
+{
+    if (value < 0x10) Serial.print('0');
+    Serial.print(value, HEX);
+}
+
+void printCecFrame(bool acknowledged)
+{
+    Serial.print("CEC RX:");
+    for (uint8_t index = 0; index < cecScanner.length; ++index) {
+        Serial.print(' ');
+        printHexByte(cecScanner.bytes[index]);
+    }
+    Serial.println(acknowledged ? "  ACK" : "  NACK");
+}
+
+void pollCecScanner()
+{
+    const bool level = digitalReadFast(CEC_PIN);
+    if (level == cecScanner.previousLevel) {
+        if (cecScanner.receiving && micros() - cecScanner.edgeAt > 5000) {
+            cecScanner.receiving = false;
+        }
+        return;
+    }
+
+    const uint32_t now = micros();
+    const uint32_t pulseUs = now - cecScanner.edgeAt;
+    cecScanner.edgeAt = now;
+    cecScanner.previousLevel = level;
+
+    if (!level) {
+        return;
+    }
+
+    if (pulseUs >= 3000 && pulseUs <= 4300) {
+        cecScanner.receiving = true;
+        cecScanner.slot = 0;
+        cecScanner.byteValue = 0;
+        cecScanner.endOfMessage = false;
+        cecScanner.length = 0;
+        return;
+    }
+
+    if (!cecScanner.receiving || pulseUs < 350 || pulseUs > 1900) {
+        cecScanner.receiving = false;
+        return;
+    }
+
+    const bool bitValue = pulseUs < 1050;
+    if (cecScanner.slot < 8) {
+        cecScanner.byteValue = (cecScanner.byteValue << 1) | bitValue;
+    } else if (cecScanner.slot == 8) {
+        cecScanner.endOfMessage = bitValue;
+    } else {
+        if (cecScanner.length >= CEC_MAX_FRAME_BYTES) {
+            cecScanner.receiving = false;
+            return;
+        }
+
+        cecScanner.bytes[cecScanner.length++] = cecScanner.byteValue;
+        if (cecScanner.endOfMessage) {
+            printCecFrame(!bitValue);
+            cecScanner.receiving = false;
+            return;
+        }
+
+        cecScanner.slot = 0;
+        cecScanner.byteValue = 0;
+        return;
+    }
+
+    ++cecScanner.slot;
+}
+
+void printRiCommand(uint16_t command)
+{
+    Serial.print("RI RX: 0x");
+    if (command < 0x100) Serial.print('0');
+    if (command < 0x010) Serial.print('0');
+    Serial.println(command, HEX);
+}
+
+void pollRiScanner()
+{
+    const bool level = digitalReadFast(RI_SCAN_PIN);
+    if (level == riScanner.previousLevel) {
+        if (riScanner.receiving && micros() - riScanner.edgeAt > 5000) {
+            riScanner.receiving = false;
+        }
+        return;
+    }
+
+    const uint32_t now = micros();
+    const uint32_t pulseUs = now - riScanner.edgeAt;
+    riScanner.edgeAt = now;
+    riScanner.previousLevel = level;
+
+    if (!level) {
+        if (pulseUs >= 2500 && pulseUs <= 3500) {
+            riScanner.receiving = true;
+            riScanner.waitingForFirstBit = true;
+            riScanner.bitCount = 0;
+            riScanner.command = 0;
+        } else if (riScanner.receiving && riScanner.bitCount == 12 &&
+                   pulseUs >= 700 && pulseUs <= 1300) {
+            printRiCommand(riScanner.command);
+            riScanner.receiving = false;
+        }
+        return;
+    }
+
+    if (!riScanner.receiving) {
+        return;
+    }
+
+    if (riScanner.waitingForFirstBit) {
+        if (pulseUs >= 700 && pulseUs <= 1300) {
+            riScanner.waitingForFirstBit = false;
+        } else {
+            riScanner.receiving = false;
+        }
+        return;
+    }
+
+    if (riScanner.bitCount >= 12 || pulseUs < 700 || pulseUs > 2300) {
+        riScanner.receiving = false;
+        return;
+    }
+
+    riScanner.command = (riScanner.command << 1) | (pulseUs >= 1500);
+    ++riScanner.bitCount;
+}
+
+void pollBusScanners()
+{
+    pollCecScanner();
+    pollRiScanner();
+}
 
 void writeHeader()
 {
@@ -82,8 +252,12 @@ void sendRI(uint16_t command)
 
 void printHelp()
 {
+    if (!Serial) {
+        return;
+    }
+
     Serial.println("Onkyo RI commands:");
-    Serial.println("  + / -  volume up/down for VIDEO2 (0x1A2/0x1A3)");
+    Serial.println("  = / -  volume up/down for VIDEO2 (0x1A2/0x1A3)");
     Serial.println("  2 / 3  generic volume up/down (0x002/0x003)");
     Serial.println("  > / <  group volume up/down for selected input");
     Serial.println("  m      mute for VIDEO2");
@@ -92,6 +266,7 @@ void printHelp()
     Serial.println("  c/t/d/i/v  select CD/TAPE/DVD/VIDEO3/VIDEO2");
     Serial.println("  C/T/D/I/V  power on + select corresponding input");
     Serial.println("  7/8/9  test VIDEO1/VIDEO2/VIDEO3 (0xAA2/0xAA0/0xAA1)");
+    Serial.println("  CEC and RI passive scanners are always active");
     Serial.println("  h      show this help");
 }
 
@@ -101,26 +276,30 @@ void setup()
 
     pinMode(RI_PIN, OUTPUT);
     digitalWrite(RI_PIN, LOW);
+    pinMode(CEC_PIN, INPUT);
+    digitalWriteFast(CEC_PIN, LOW);
+    pinMode(RI_SCAN_PIN, INPUT);
+    digitalWriteFast(RI_SCAN_PIN, LOW);
+
+    cecScanner.previousLevel = digitalReadFast(CEC_PIN);
+    cecScanner.edgeAt = micros();
+    riScanner.previousLevel = digitalReadFast(RI_SCAN_PIN);
+    riScanner.edgeAt = micros();
 
     printHelp();
 }
 
-void loop()
+void handleSerialCommand(char command)
 {
-    if (!Serial.available()) {
-        return;
-    }
-
-    const char command = Serial.read();
-
     switch (command) {
+        case '=':
         case '+':
-            Serial.println("+ Pressed");
+            Serial.println("Volume up: 0x1A2");
             sendRI(RI_VOLUME_UP);
             break;
 
         case '-':
-            Serial.println("- Pressed");
+            Serial.println("Volume down: 0x1A3");
             sendRI(RI_VOLUME_DOWN);
             break;
 
@@ -251,5 +430,14 @@ void loop()
         case 'h':
             printHelp();
             break;
+    }
+}
+
+void loop()
+{
+    pollBusScanners();
+
+    if (Serial.available()) {
+        handleSerialCommand(Serial.read());
     }
 }
