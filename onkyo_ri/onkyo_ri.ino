@@ -5,8 +5,10 @@ constexpr uint8_t RI_PIN = LED_BUILTIN;
 
 // Passive scanner inputs. Use suitable level-shifting/protection interfaces;
 // neither pin may load or drive the receiver bus.
-constexpr uint8_t RI_SCAN_PIN = 8;
-constexpr uint8_t CEC_PIN = 9;
+// These are Arduino pin numbers, not AVR PORTD bit numbers. On Teensy++ 2.0:
+// Arduino pin 8 = PE0, Arduino pin 9 = PE1 (there are no PD8 or PD9 pins).
+constexpr uint8_t RI_SCAN_PIN = 8; // Teensy++ 2.0 pin 8 / PE0
+constexpr uint8_t CEC_PIN = 9;     // Teensy++ 2.0 pin 9 / PE1
 
 constexpr uint8_t CEC_MAX_FRAME_BYTES = 16;
 
