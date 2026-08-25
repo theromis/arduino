@@ -2,6 +2,7 @@
 
 //constexpr uint8_t RI_PIN = 10;
 constexpr uint8_t RI_PIN = LED_BUILTIN;
+constexpr char FIRMWARE_VERSION[] = "1.0.0";
 
 // Passive scanner inputs. Use suitable level-shifting/protection interfaces;
 // neither pin may load or drive the receiver bus.
@@ -258,7 +259,9 @@ void printHelp()
         return;
     }
 
-    Serial.println("Onkyo RI commands:");
+    Serial.print("Onkyo RI controller v");
+    Serial.println(FIRMWARE_VERSION);
+    Serial.println("Commands:");
     Serial.println("  = / -  volume up/down for VIDEO2 (0x1A2/0x1A3)");
     Serial.println("  2 / 3  generic volume up/down (0x002/0x003)");
     Serial.println("  > / <  group volume up/down for selected input");

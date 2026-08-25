@@ -1,22 +1,15 @@
 #include <Arduino.h>
+#define SUPPRESS_ERROR_MESSAGE_FOR_BEGIN
+#include <IRremote.hpp>
 
 // JVC RX-950V infrared-control starter for Teensy++ 2.0.
 // Connect a 940 nm IR LED through a 180-220 ohm resistor.
 constexpr uint8_t IR_LED_PIN = LED_BUILTIN;
+constexpr char FIRMWARE_VERSION[] = "1.1.0";
 
-// JVC uses a 37.9 kHz carrier with approximately 1/3 duty cycle.
-constexpr uint16_t IR_PERIOD_US = 26;
-constexpr uint16_t IR_HIGH_US = 9;
-constexpr uint16_t IR_LOW_US = 17;
-
-constexpr uint16_t JVC_HEADER_MARK_US = 8440;
-constexpr uint16_t JVC_HEADER_SPACE_US = 4220;
-constexpr uint16_t JVC_BIT_MARK_US = 527;
-constexpr uint16_t JVC_ZERO_SPACE_US = 528;
-constexpr uint16_t JVC_ONE_SPACE_US = 1583;
-constexpr uint32_t JVC_WORD_CYCLE_US = 46420;
-constexpr uint8_t JVC_NORMAL_WORDS = 2;
-constexpr uint8_t APPLE_TV_LEARN_WORDS = 70; // Approximately 3.3 seconds.
+constexpr uint8_t JVC_NORMAL_REPEATS = 1; // Initial word + one repeat.
+constexpr uint8_t APPLE_TV_LEARN_FRAMES = 85; // Approximately 5 seconds.
+constexpr uint8_t APPLE_TV_FRAME_GAP_MS = 20;
 
 // Published JVC receiver codes. Test them on the RX-950V before adding more
 // commands: an open command table for the original RM-SR950 remote was not
@@ -48,62 +41,18 @@ constexpr uint8_t JVC_MENU_LEFT = 0xCE;
 constexpr uint8_t JVC_MENU_RIGHT = 0x4E;
 constexpr uint8_t JVC_MENU_EXIT = 0x1E;
 
-void writeIrMark(uint16_t durationUs)
+uint8_t reverseBits(uint8_t value)
 {
-    while (durationUs >= IR_PERIOD_US) {
-        digitalWriteFast(IR_LED_PIN, HIGH);
-        delayMicroseconds(IR_HIGH_US);
-        digitalWriteFast(IR_LED_PIN, LOW);
-        delayMicroseconds(IR_LOW_US);
-        durationUs -= IR_PERIOD_US;
-    }
+    value = (value >> 4) | (value << 4);
+    value = ((value & 0xCC) >> 2) | ((value & 0x33) << 2);
+    return ((value & 0xAA) >> 1) | ((value & 0x55) << 1);
 }
 
-void writeIrSpace(uint32_t durationUs)
+void sendJvcCommand(uint8_t address, uint8_t command, uint8_t repeats)
 {
-    digitalWriteFast(IR_LED_PIN, LOW);
-    delayMicroseconds(durationUs);
-}
-
-void writeJvcWord(uint8_t address, uint8_t command)
-{
-    uint8_t oneBits = 0;
-
-    for (int8_t bit = 7; bit >= 0; --bit) {
-        const bool value = address & (1U << bit);
-        writeIrMark(JVC_BIT_MARK_US);
-        writeIrSpace(value ? JVC_ONE_SPACE_US : JVC_ZERO_SPACE_US);
-        oneBits += value;
-    }
-
-    for (int8_t bit = 7; bit >= 0; --bit) {
-        const bool value = command & (1U << bit);
-        writeIrMark(JVC_BIT_MARK_US);
-        writeIrSpace(value ? JVC_ONE_SPACE_US : JVC_ZERO_SPACE_US);
-        oneBits += value;
-    }
-
-    writeIrMark(JVC_BIT_MARK_US);
-
-    // The interval from the start of one 16-bit word to the next is 46.42 ms.
-    const uint32_t wordDurationUs =
-        16UL * (JVC_BIT_MARK_US + JVC_ZERO_SPACE_US) +
-        static_cast<uint32_t>(oneBits) *
-            (JVC_ONE_SPACE_US - JVC_ZERO_SPACE_US) +
-        JVC_BIT_MARK_US;
-    writeIrSpace(JVC_WORD_CYCLE_US - wordDurationUs);
-}
-
-void sendJvcCommand(uint8_t address, uint8_t command, uint8_t wordCount)
-{
-    // JVC receivers check that consecutive words match. A held button keeps
-    // sending words at 46.42 ms intervals; the header appears only once.
-    writeIrMark(JVC_HEADER_MARK_US);
-    writeIrSpace(JVC_HEADER_SPACE_US);
-
-    for (uint8_t word = 0; word < wordCount; ++word) {
-        writeJvcWord(address, command);
-    }
+    // The published codes are written in on-wire MSB-first form. IRremote's
+    // modern JVC API accepts semantic bytes and transmits them LSB first.
+    IrSender.sendJVC(reverseBits(address), reverseBits(command), repeats);
 }
 
 void printHexByte(uint8_t value)
@@ -117,7 +66,7 @@ void printHexByte(uint8_t value)
 void sendCommand(const char *name, uint8_t address, uint8_t command)
 {
     // Send IR before USB logging so Serial cannot disturb signal timing.
-    sendJvcCommand(address, command, JVC_NORMAL_WORDS);
+    sendJvcCommand(address, command, JVC_NORMAL_REPEATS);
 
     if (Serial) {
         Serial.print(name);
@@ -130,10 +79,13 @@ void sendCommand(const char *name, uint8_t address, uint8_t command)
 
 void sendAppleTvLearningCommand(const char *name, uint8_t command)
 {
-    // Apple TV asks the user to hold each source-remote button until its
-    // progress bar fills, so transmit one continuous JVC button hold.
-    sendJvcCommand(
-        JVC_RECEIVER_ADDRESS, command, APPLE_TV_LEARN_WORDS);
+    // Apple TV can reject JVC's native headerless hold repeats. Present it with
+    // a stream of identical, independently decodable frames instead: every
+    // frame has a header and there are no headerless repeat words.
+    for (uint8_t frame = 0; frame < APPLE_TV_LEARN_FRAMES; ++frame) {
+        sendJvcCommand(JVC_RECEIVER_ADDRESS, command, 0);
+        delay(APPLE_TV_FRAME_GAP_MS);
+    }
 
     if (Serial) {
         Serial.print("Apple TV learn ");
@@ -141,7 +93,7 @@ void sendAppleTvLearningCommand(const char *name, uint8_t command)
         Serial.print(": 0x");
         printHexByte(JVC_RECEIVER_ADDRESS);
         printHexByte(command);
-        Serial.println(" (3.3 s)");
+        Serial.println(" (5 s)");
     }
 }
 
@@ -151,7 +103,9 @@ void printHelp()
         return;
     }
 
-    Serial.println("JVC RX-950V IR commands:");
+    Serial.print("JVC RX-950V IR remote v");
+    Serial.println(FIRMWARE_VERSION);
+    Serial.println("Commands:");
     Serial.println("  1  power on");
     Serial.println("  0  power off");
     Serial.println("  p  power toggle");
@@ -272,8 +226,7 @@ void handleSerialCommand(char command)
 
 void setup()
 {
-    digitalWriteFast(IR_LED_PIN, LOW);
-    pinMode(IR_LED_PIN, OUTPUT);
+    IrSender.begin(IR_LED_PIN, false, 0);
 
     Serial.begin(115200);
     printHelp();

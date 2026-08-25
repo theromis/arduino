@@ -3,6 +3,10 @@
 // Yamaha HTR-5860 infrared control for Teensy++ 2.0.
 // Connect an external IR LED through a 180-220 ohm resistor to IR_LED_PIN.
 constexpr uint8_t IR_LED_PIN = LED_BUILTIN;
+constexpr char FIRMWARE_VERSION[] = "1.1.0";
+
+// One full NEC frame followed by these repeat frames lasts about 5 seconds.
+constexpr uint8_t APPLE_TV_LEARN_REPEATS = 45;
 
 // Software-generated carrier: approximately 38 kHz, 1/3 duty cycle.
 constexpr uint16_t IR_PERIOD_US = 26;
@@ -56,10 +60,14 @@ void writeIrMark(uint16_t durationUs)
     }
 }
 
-void writeIrSpace(uint16_t durationUs)
+void writeIrSpace(uint32_t durationUs)
 {
     digitalWriteFast(IR_LED_PIN, LOW);
-    delayMicroseconds(durationUs);
+    while (durationUs > 16000) {
+        delayMicroseconds(16000);
+        durationUs -= 16000;
+    }
+    delayMicroseconds(static_cast<uint16_t>(durationUs));
 }
 
 void sendNecFrame(uint32_t frame)
@@ -74,6 +82,15 @@ void sendNecFrame(uint32_t frame)
 
     writeIrMark(560);
     writeIrSpace(40000);
+}
+
+void sendNecRepeatFrame()
+{
+    // Standard NEC hold frame. Keep repeat-frame starts about 110 ms apart.
+    writeIrMark(9000);
+    writeIrSpace(2250);
+    writeIrMark(560);
+    writeIrSpace(98190);
 }
 
 void sendCommand(const char *name, uint32_t frame)
@@ -121,16 +138,37 @@ void sendInputCommand(const char *name, uint32_t frame)
     volumeInputPrepared = true;
 }
 
+void sendAppleTvLearningCommand(const char *name, uint32_t frame)
+{
+    // Match a physical NEC remote: one complete command, then short repeat
+    // frames for as long as the button remains pressed.
+    sendNecFrame(frame);
+    for (uint8_t repeat = 0; repeat < APPLE_TV_LEARN_REPEATS; ++repeat) {
+        sendNecRepeatFrame();
+    }
+
+    if (Serial) {
+        Serial.print("Apple TV learn ");
+        Serial.print(name);
+        Serial.print(": 0x");
+        Serial.print(frame, HEX);
+        Serial.println(" (5 s NEC hold)");
+    }
+}
+
 void printHelp()
 {
     if (!Serial) {
         return;
     }
 
-    Serial.println("Yamaha HTR-5860 IR commands:");
+    Serial.print("Yamaha HTR-5860 IR remote v");
+    Serial.println(FIRMWARE_VERSION);
+    Serial.println("Commands:");
     Serial.println("  1 / 0  power on / standby");
     Serial.println("  = / -  volume up / down");
     Serial.println("  m      mute");
+    Serial.println("  U / D / M  hold volume up/down/mute for Apple TV");
     Serial.println("  c/t/d/a/v/e/r/x  select input");
     Serial.println("  9      SET MENU");
     Serial.println("  8/2/4/6  menu up/down/left/right");
@@ -166,6 +204,18 @@ void handleSerialCommand(char command)
 
         case 'm':
             sendVolumeCommand("Mute", YAMAHA_MUTE);
+            break;
+
+        case 'U':
+            sendAppleTvLearningCommand("Volume up", YAMAHA_VOLUME_UP);
+            break;
+
+        case 'D':
+            sendAppleTvLearningCommand("Volume down", YAMAHA_VOLUME_DOWN);
+            break;
+
+        case 'M':
+            sendAppleTvLearningCommand("Mute", YAMAHA_MUTE);
             break;
 
         case 'c':
